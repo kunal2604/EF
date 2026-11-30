@@ -1,4 +1,6 @@
 using EmployeeManagement.Data;
+using EmployeeManagement.Events;
+using EmployeeManagement.Events.Interfaces;
 using EmployeeManagement.Exceptions;
 using EmployeeManagement.Repositories;
 using EmployeeManagement.Repositories.AdoNet;
@@ -51,6 +53,10 @@ builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<IEmployeeSkillService, EmployeeSkillService>();
 builder.Services.AddScoped<ISkillService, SkillService>();
 builder.Services.AddScoped<IEmployeeAdoService, EmployeeAdoService>();
+
+// Events: one publisher for the whole app, and the subscribers that are attached at startup
+builder.Services.AddSingleton<IEmployeeEvents, EmployeeEvents>();
+builder.Services.AddHostedService<EmployeeCreatedLogger>();
 
 var app = builder.Build();
 

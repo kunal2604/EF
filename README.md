@@ -146,6 +146,16 @@ dotnet ef migrations remove          # undo the latest (only if not applied)
 
 More detail is in `DeveloperGuide.txt`.  It also documents the initial errors encountered during development, along with their respective resolutions and workarounds.
 
+## Events
+
+When `POST /api/employees` saves a new employee, `EmployeeService` raises the `EmployeeCreated`
+event (`Events/`). `EmployeeCreatedLogger` subscribes at startup and writes one log line with the
+employee and department ids. To react in another way, add another subscriber; the service does not change.
+
+Subscribers run in the same process, before the response is sent, so they must be quick. An exception
+in one is logged and does not affect the request or the other subscribers. Events are not stored: if the
+app stops between the save and a subscriber's work, that work is lost.
+
 ## Tests
 
 ```bash
@@ -156,18 +166,20 @@ dotnet test EF.Tests --filter "Category=Database"  # database tests only
 
 `EF.Tests` (xUnit + NSubstitute + Testcontainers) has two kinds of tests.
 
-**Without a database** (174 tests):
+**Without a database** (187 tests):
 - **Services** are unit-tested with mocked repositories: business rules, conflicts, not-found cases, delete guards, paging.
 - **Exception handler** is tested with real Npgsql error objects (unique, restrict and foreign-key violations, client disconnects).
 - **HTTP layer** is tested through the real ASP.NET pipeline (`WebApplicationFactory`) with the services mocked: routes, validation, status codes and the error JSON shape.
-- **Learning notes:** `EF.Tests/Learning/DelegateConceptsTests.cs` is a set of small runnable examples of C# delegates (method groups, lambdas, closures, multicast, variance), tied to `RowMapper<T>` in the ADO.NET repository.
+- **Events:** the `EmployeeCreated` publisher (order, unsubscribing, a failing subscriber) and the logging subscriber.
+- **Learning notes:** small runnable examples in `EF.Tests/Learning`: `DelegateConceptsTests.cs` (method groups, lambdas, closures, multicast, variance; tied to `RowMapper<T>` in the ADO.NET repository) and `EventConceptsTests.cs` (subscribing, unsubscribing, failures, threading; tied to the `Events` folder).
 
-**With a real PostgreSQL** (81 tests, category `Database`). A throwaway PostgreSQL
+**With a real PostgreSQL** (83 tests, category `Database`). A throwaway PostgreSQL
 container is started with Testcontainers, your real migrations are applied to it, and
 it is removed afterwards. Your development database is never touched.
 - **Schema:** every migration applies to an empty database, the migrations match the current model, `citext` is installed.
 - **Constraints:** case-insensitive unique email and department name, unique skill names, the check on years of experience, column lengths, salary precision, the default joining date, and that referenced rows cannot be deleted.
 - **Repositories:** real paging, ordering, includes and case-insensitive lookups.
+- **Employee event:** creating an employee through the real app raises `EmployeeCreated` once, and a failing subscriber does not fail the request.
 - **ADO.NET queries:** the hand-written Npgsql repository behind `/api/ado/employees` (column mapping, missing rows, agreement with the EF Core endpoints).
 - **End to end:** HTTP requests through the whole unmocked app into the database, including the blocked deletes and the simultaneous-duplicate email and department-name races.
 
