@@ -1,6 +1,8 @@
 using EmployeeManagement.Mappings;
 using EmployeeManagement.DTOs.Common;
 using EmployeeManagement.DTOs.Employees;
+using EmployeeManagement.Events;
+using EmployeeManagement.Events.Interfaces;
 using EmployeeManagement.Exceptions;
 using EmployeeManagement.Models;
 using EmployeeManagement.Repositories.Interfaces;
@@ -12,14 +14,17 @@ public class EmployeeService  : IEmployeeService
 {
     private readonly IEmployeeRepository _employeeRepository;
     private readonly IDepartmentRepository _departmentRepository;
+    private readonly IEmployeeEvents _employeeEvents;
 
     public EmployeeService(
         IEmployeeRepository employeeRepository,
-        IDepartmentRepository departmentRepository
+        IDepartmentRepository departmentRepository,
+        IEmployeeEvents employeeEvents
     )
     {
         _employeeRepository = employeeRepository;
         _departmentRepository = departmentRepository;
+        _employeeEvents = employeeEvents;
     }
 
     public async Task<PagedResult<EmployeeResponseDto>> GetPagedAsync(
@@ -61,6 +66,10 @@ public class EmployeeService  : IEmployeeService
         };
 
         await _employeeRepository.AddAsync(employee, cancellationToken);
+
+        // Raised only after the save succeeded; the database has assigned employee.Id by now.
+        _employeeEvents.RaiseEmployeeCreated(this, new EmployeeCreatedEventArgs(
+            employee.Id, employee.Name, employee.Email, employee.DepartmentId));
 
         return employee.ToResponseDto();
     }

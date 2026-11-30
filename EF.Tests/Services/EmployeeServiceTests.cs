@@ -1,5 +1,7 @@
 using EmployeeManagement.DTOs.Common;
 using EmployeeManagement.DTOs.Employees;
+using EmployeeManagement.Events;
+using EmployeeManagement.Events.Interfaces;
 using EmployeeManagement.Exceptions;
 using EmployeeManagement.Mappings;
 using EmployeeManagement.Models;
@@ -13,10 +15,11 @@ public class EmployeeServiceTests
 {
     private readonly IEmployeeRepository _employees = Substitute.For<IEmployeeRepository>();
     private readonly IDepartmentRepository _departments = Substitute.For<IDepartmentRepository>();
+    private readonly IEmployeeEvents _events = Substitute.For<IEmployeeEvents>();
     private readonly EmployeeService _sut;
     private readonly CancellationToken _ct = new CancellationTokenSource().Token;
 
-    public EmployeeServiceTests() => _sut = new EmployeeService(_employees, _departments);
+    public EmployeeServiceTests() => _sut = new EmployeeService(_employees, _departments, _events);
 
     private static CreateEmployeeDto NewDto(DateOnly? joined = null) => new()
     {
@@ -131,6 +134,40 @@ public class EmployeeServiceTests
 
         Assert.InRange(dto.JoiningDate, before, after);
         Assert.NotEqual(default, dto.JoiningDate); // never 0001-01-01
+    }
+
+    [Fact]
+    public async Task Create_raises_EmployeeCreated_with_the_saved_employee()
+    {
+        _departments.GetByIdAsync(1, _ct).Returns(TestData.Department());
+        // The database assigns the id during the save.
+        _employees.When(r => r.AddAsync(Arg.Any<Employee>(), _ct)).Do(call => call.Arg<Employee>().Id = 42);
+
+        await _sut.CreateAsync(NewDto(), _ct);
+
+        _events.Received(1).RaiseEmployeeCreated(_sut, Arg.Is<EmployeeCreatedEventArgs>(e =>
+            e.EmployeeId == 42 && e.Name == "Asha" && e.Email == "asha@test.com" && e.DepartmentId == 1));
+    }
+
+    [Fact]
+    public async Task Create_does_not_raise_the_event_when_validation_fails()
+    {
+        _departments.GetByIdAsync(1, _ct).Returns((Department?)null);
+
+        await Assert.ThrowsAsync<BadRequestException>(() => _sut.CreateAsync(NewDto(), _ct));
+
+        _events.DidNotReceiveWithAnyArgs().RaiseEmployeeCreated(default!, default!);
+    }
+
+    [Fact]
+    public async Task Create_does_not_raise_the_event_when_the_save_fails()
+    {
+        _departments.GetByIdAsync(1, _ct).Returns(TestData.Department());
+        _employees.AddAsync(Arg.Any<Employee>(), _ct).Returns(Task.FromException(new InvalidOperationException("save failed")));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.CreateAsync(NewDto(), _ct));
+
+        _events.DidNotReceiveWithAnyArgs().RaiseEmployeeCreated(default!, default!);
     }
 
     // ---- update ----
